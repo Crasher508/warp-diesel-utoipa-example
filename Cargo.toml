@@ -1,0 +1,27 @@
+[package]
+name = "shop-backend-example"
+version = "0.1.0"
+authors = ["Jonathan Beyer <example@mail.de>"]
+edition = "2024"
+
+[dependencies]
+warp = "0.3.7"
+serde = {version = "1.0", features = ["derive"] }
+thiserror = "2.0.12"
+chrono = "0.4"
+jsonwebtoken = "9.3.1"
+tokio = { version = "1.45.0", features = ["macros", "rt-multi-thread", "sync", "time"] }
+diesel = { version = "2.2.10", features = ["postgres", "r2d2"] }
+utoipa = "5.3.1"
+utoipa-swagger-ui = "9.0.2"
+argon2 = "0.5.3"
+diesel_migrations = "2.2.0"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
+
+[profile.release]
+panic = 'abort'
