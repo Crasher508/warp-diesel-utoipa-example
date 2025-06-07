@@ -15,7 +15,6 @@ impl DB {
         DB {connection}
     }
 
-
     //user
     pub fn create_user(&mut self, user_dto: RegisterUserDTO) -> Result<UserDTO, Error> {
         use super::schema::users;
@@ -321,38 +320,156 @@ pub(crate) mod tests {
     use diesel::r2d2::{ConnectionManager, Pool};
     use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
     use crate::db::DB;
+    use crate::models::{AddCartEntryDTO, AddProductDTO, AddUserRoleDTO, ProductDTO, RegisterUserDTO, Role};
+    use crate::PgPool;
 
     static INIT: Once = Once::new();
     static POOL: Mutex<Option<Pool<ConnectionManager<PgConnection>>>> = Mutex::new(None);
     pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 
-    fn setup_test_db() -> DB {
+    fn get_test_db() -> DB {
+        let pool = get_pool();
+        let connection = pool.get().expect("Connection unavailable");
+        DB::new(connection)
+    }
+    
+    pub fn get_pool() -> PgPool {
         INIT.call_once(|| {
             let database_url = env::var("DATABASE_URL").expect("DATABASE_URL env not set");
             let manager = ConnectionManager::<PgConnection>::new(database_url);
             let pool = Pool::new(manager).expect("Postgres connection pool could not be created");
 
             let mut connection = pool.get().expect("Connection unavailable");
+            connection.revert_all_migrations(MIGRATIONS).expect("Can not clear database");
             connection.run_pending_migrations(MIGRATIONS).expect("Can not run migrations");
 
             *POOL.lock().unwrap() = Some(pool.clone());
         });
-        let pool = POOL.lock().expect("Pool not available").clone().expect("Can not get Pool");
-        let connection = pool.get().expect("Connection unavailable");
-        DB::new(connection)
+        POOL.lock().expect("Pool not available").clone().expect("Can not get Pool")
     }
 
     #[test]
-    fn test_database_connection() {
-        let mut db = setup_test_db();
-
-        assert_eq!(db.get_users().expect("Can not get users").len(), 1);
+    fn test_database_initial_setup() {
+        let mut db = get_test_db();
+        assert_eq!(db.get_users().expect("Can not get users").len(), 1, "Admin user should exist");
     }
 
     #[test]
-    fn test_database_connection_again() {
-        let mut db = setup_test_db();
+    fn test_create_user() {
+        let mut db = get_test_db();
+        let register_user_dto = RegisterUserDTO {
+            name: String::from("Tester"),
+            email: String::from("tester@mail.de"),
+            pwd: String::from("1234"),
+            active: true,
+        };
+        let new_user = db.create_user(register_user_dto.clone()).expect("Can not create user");
+        assert_eq!(new_user.name, register_user_dto.name);
+        assert_eq!(new_user.email, register_user_dto.email);
+    }
 
-        assert_eq!(db.get_users().expect("Can not get users").len(), 1);
+    #[test]
+    fn test_delete_user() {
+        let mut db = get_test_db();
+        let register_user_dto = RegisterUserDTO {
+            name: String::from("TesterDelete"),
+            email: String::from("testerdel@mail.de"),
+            pwd: String::from("1234"),
+            active: true,
+        };
+        let new_user = db.create_user(register_user_dto.clone()).expect("Can not create user");
+        assert_eq!(db.delete_user(new_user.id).expect("Can not delete user"), 1);
+    }
+
+    #[test]
+    fn test_update_user() {
+        let mut db = get_test_db();
+        let register_user_dto = RegisterUserDTO {
+            name: String::from("TesterUpdate"),
+            email: String::from("testerup@mail.de"),
+            pwd: String::from("1234"),
+            active: true,
+        };
+        let mut user_dto = db.create_user(register_user_dto.clone()).expect("Can not create user");
+        user_dto.name = String::from("TesterUpdate2");
+        let user = db.update_user(user_dto).expect("Can not update user");
+        assert_eq!(user.name, "TesterUpdate2");
+    }
+
+    #[test]
+    fn test_user_roles() {
+        let mut db = get_test_db();
+        let register_user_dto = RegisterUserDTO {
+            name: String::from("TesterRoles"),
+            email: String::from("testerol@mail.de"),
+            pwd: String::from("1234"),
+            active: true,
+        };
+        let user_dto = db.create_user(register_user_dto.clone()).expect("Can not create user");
+        let add_role_dto = AddUserRoleDTO {
+            user_id: user_dto.id,
+            role: Role::User,
+        };
+        let role_dto = db.create_user_role(add_role_dto).expect("Can not give role to user");
+        assert!(db.get_user(user_dto).expect("Can not get user").roles.contains(&Role::User));
+        assert_eq!(db.delete_user_role(role_dto).expect("Can not remove user role"), 1);
+    }
+
+    #[test]
+    fn test_product_lifecycle() {
+        let mut db = get_test_db();
+        let add_product_dto = AddProductDTO {
+            name: String::from("Club Mate"),
+            description: String::from("Club Mate, 500ml"),
+            price: 1.20,
+            amount: 1,
+        };
+        let mut product_dto = db.create_product(add_product_dto.clone()).expect("Can not create product");
+        assert_eq!(product_dto.name, add_product_dto.name);
+        assert_eq!(product_dto.price, add_product_dto.price);
+        assert_eq!(
+          db.get_products().expect("Can not get products").iter()
+              .filter(|product| product.name == "Club Mate").collect::<Vec<&ProductDTO>>().len(),
+          1
+        );
+        product_dto.price = 1.50;
+        let updated_product_dto = db.update_product(product_dto.clone()).expect("Can not update product");
+        assert_eq!(updated_product_dto.price, product_dto.price);
+        assert_eq!(db.delete_product(updated_product_dto.id).expect("Can not delete product"), 1);
+    }
+
+    #[test]
+    fn test_user_cart() {
+        let mut db = get_test_db();
+        let register_user_dto = RegisterUserDTO {
+            name: String::from("TesterShopping"),
+            email: String::from("testercart@mail.de"),
+            pwd: String::from("1234"),
+            active: true,
+        };
+        let user_dto = db.create_user(register_user_dto.clone()).expect("Can not create user");
+        let add_role_dto = AddUserRoleDTO {
+            user_id: user_dto.id,
+            role: Role::User,
+        };
+        db.create_user_role(add_role_dto).expect("Can not give role to user");
+        let add_product_dto = AddProductDTO {
+            name: String::from("Cactus"),
+            description: String::from("Dangerous cactus, 10cm spikes"),
+            price: 20.0,
+            amount: 1,
+        };
+        let product_dto = db.create_product(add_product_dto).expect("Can not create product");
+        let add_cart_entry = AddCartEntryDTO {
+            user_id: user_dto.id,
+            product_id: product_dto.id,
+            amount: 1,
+        };
+        let mut cart_entry_dto = db.add_cart_entry(add_cart_entry).expect("Can not create user cart entry");
+        assert_eq!(cart_entry_dto.amount, 1);
+        cart_entry_dto.amount = 3;
+        let updated_cart_entry_dto = db.update_cart_entry(cart_entry_dto).expect("Can not update user cart entry");
+        assert_eq!(updated_cart_entry_dto.amount, 3);
+        assert_eq!(db.delete_cart_entry(updated_cart_entry_dto.id).expect("Can not delete user cart entry"), 1);
     }
 }

@@ -9,7 +9,7 @@ use warp::{
     reject, Filter, Rejection,
 };
 
-const BEARER: &str = "Bearer ";
+pub const BEARER: &str = "Bearer ";
 
 #[derive(Debug, Deserialize, Serialize)]
 struct Claims {

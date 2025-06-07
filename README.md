@@ -20,9 +20,11 @@ cargo run
 - Swagger: http://localhost:8000/swagger-ui/
 - OpenAPI doc: http://localhost:8000/api-doc.json
 
-## ToDo
-- Tests
-- Docker
+## Tests
+```bash
+export $(cat .test-env | xargs)
+cargo test
+```
 
 ## Side eye:
 - zupzup/rust-jwt-example

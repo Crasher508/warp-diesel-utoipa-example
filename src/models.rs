@@ -8,20 +8,20 @@ use diesel::sql_types::Text;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 pub struct RegisterRequest {
     pub name: String,
     pub email: String,
     pub pwd: String,
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 pub struct LoginRequest {
     pub email: String,
     pub pwd: String,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 pub struct LoginResponse {
     pub token: String,
 }
@@ -33,7 +33,7 @@ pub struct ChangePasswordRequest {
     pub retyped_password: String,
 }
 
-#[derive(Clone, Serialize, ToSchema)]
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
 pub struct User {
     pub uid: String,
     pub email: String,
@@ -50,7 +50,7 @@ pub struct RegisterUserDTO {
     pub active: bool,
 }
 
-#[derive(Queryable, Selectable, Insertable, Debug, Clone)]
+#[derive(Deserialize, Queryable, Selectable, Insertable, Debug, Clone)]
 #[diesel(table_name = crate::schema::users)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct UserDTO {
@@ -122,7 +122,7 @@ impl FromSql<Text, Pg> for Role {
     }
 }
 
-#[derive(Debug, Clone, Insertable, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Insertable, Serialize, Deserialize, ToSchema)]
 #[diesel(table_name = crate::schema::products)]
 pub struct AddProductDTO {
     pub name: String,

@@ -39,15 +39,12 @@ fn with_db(pool: PgPool) -> impl Filter<Extract =  (DB,), Error = Rejection> + C
         }})
 }
 
-#[tokio::main]
-async fn main() {
-    let database_url = env::var("DATABASE_URL").expect("DATABASE_URL env not set");
+pub fn routes(pg_pool: PgPool) -> impl Filter<Extract = impl Reply, Error = Rejection> + Clone {
     let secret = env::var("JWT_SECRET").expect("JWT_SECRET env not set");
     let jwt_secret: Vec<u8> = secret.into_bytes();
-    let pg_pool = pg_pool(database_url.as_str());
 
     let config = Arc::new(Config::from("/api-doc.json"));
-    
+
     let register_route = warp::path!("register")
         .and(warp::post())
         .and(with_db(pg_pool.clone()))
@@ -109,7 +106,7 @@ async fn main() {
         .and(warp::body::json())
         .and(with_auth(vec![Role::Admin], jwt_secret.clone()))
         .and_then(routes::update_product_handler);
-    
+
     let delete_product_route = warp::path!("products" / i64 )
         .and(warp::delete())
         .and(warp::path::end())
@@ -145,7 +142,7 @@ async fn main() {
         .and(warp::body::json())
         .and(with_auth(vec![Role::User], jwt_secret.clone()))
         .and_then(routes::update_cart_handler);
-    
+
     let api_doc = warp::path("api-doc.json")
         .and(warp::get())
         .map(|| warp::reply::json(&ApiDoc::openapi()));
@@ -156,7 +153,7 @@ async fn main() {
         .and(warp::path::tail())
         .and(warp::any().map(move || config.clone()))
         .and_then(serve_swagger);
-    
+
     let routes = api_doc
         .or(swagger_ui)
         .or(warp::path("api").and(login_route
@@ -174,8 +171,14 @@ async fn main() {
             .or(delete_cart_entry_route)
             .or(update_cart_entry_route)
             .recover(error::handle_rejection)));
+    routes
+}
 
-    warp::serve(routes).run(([127, 0, 0, 1], 8000)).await;
+#[tokio::main]
+async fn main() {
+    let database_url = env::var("DATABASE_URL").expect("DATABASE_URL env not set");
+    let pg_pool = pg_pool(database_url.as_str());
+    warp::serve(routes(pg_pool)).run(([127, 0, 0, 1], 8000)).await;
 }
 
 async fn serve_swagger(
@@ -246,5 +249,130 @@ impl Modify for ApiDoc {
                 ),
             )
         }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+    use warp::http::header::AUTHORIZATION;
+    use warp::http::StatusCode;
+    use warp::test::request;
+    use crate::auth::BEARER;
+    use crate::models::{AddProductDTO, LoginRequest, LoginResponse, ProductDTO, RegisterRequest, User};
+    use crate::db::tests::get_pool;
+    use crate::routes;
+
+    async fn get_auth_token(email: &str, password: &str) -> LoginResponse {
+        let pool = get_pool();
+        let response = request()
+            .method("POST")
+            .path("/api/login")
+            .remote_addr(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 12345)))
+            .json(&LoginRequest{ email: String::from(email), pwd: String::from(password) })
+            .reply(&routes(pool))
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice(response.body()).expect("Can not get response")
+    }
+
+    #[tokio::test]
+    async fn test_register() {
+        let pool = get_pool();
+        let response = request()
+            .method("POST")
+            .path("/api/register")
+            .json(&RegisterRequest{ name: String::from("User"), email: String::from("user@example.de"), pwd: String::from("user") })
+            .reply(&routes(pool))
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let user: User = serde_json::from_slice(response.body()).expect("Can not get response");
+        assert_eq!(user.name, "User");
+        assert!(!user.roles.is_empty());
+    }
+    
+    #[tokio::test]
+    async fn test_login() {
+        let pool = get_pool();
+        let routes = routes(pool);
+        let response = request()
+            .method("POST")
+            .path("/api/login")
+            .remote_addr(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 12345)))
+            .json(&LoginRequest{ email: String::from("admin@emple.de"), pwd: String::from("an") })
+            .reply(&routes)
+            .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let response = request()
+            .method("POST")
+            .path("/api/login")
+            .remote_addr(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 12345)))
+            .json(&LoginRequest{ email: String::from("admin@example.de"), pwd: String::from("admin") })
+            .reply(&routes)
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_get_users() {
+        let pool = get_pool();
+        let register_response = request()
+            .method("POST")
+            .path("/api/register")
+            .json(&RegisterRequest{ name: String::from("User Get"), email: String::from("userget@example.de"), pwd: String::from("user") })
+            .reply(&routes(pool.clone()))
+            .await;
+        assert_eq!(register_response.status(), StatusCode::OK);
+        let user_token = get_auth_token("userget@example.de", "user").await;
+        let response = request()
+            .method("GET")
+            .header(AUTHORIZATION, String::from(BEARER) + user_token.token.as_str())
+            .path("/api/users")
+            .reply(&routes(pool.clone()))
+            .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let admin_token = get_auth_token("admin@example.de", "admin").await;
+        let response = request()
+            .method("GET")
+            .header(AUTHORIZATION, String::from(BEARER) + admin_token.token.as_str())
+            .path("/api/users")
+            .reply(&routes(pool))
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_product() {
+        let pool = get_pool();
+        let admin_token = get_auth_token("admin@example.de", "admin").await;
+        let register_response = request()
+            .method("POST")
+            .header(AUTHORIZATION, String::from(BEARER) + admin_token.token.as_str())
+            .path("/api/products")
+            .json(&AddProductDTO{ name: String::from("Ü-EI"), description: String::from("Start Bio!"), price: 1.30, amount: 1 })
+            .reply(&routes(pool.clone()))
+            .await;
+        assert_eq!(register_response.status(), StatusCode::OK);
+        let mut product_dto: ProductDTO = serde_json::from_slice(register_response.body()).expect("Can not get response");
+        product_dto.price = 2.0;
+        product_dto.description = String::from("New price!");
+        let update_response = request()
+            .method("PATCH")
+            .header(AUTHORIZATION, String::from(BEARER) + admin_token.token.as_str())
+            .path(format!("/api/products/{}", product_dto.id).as_str())
+            .json(&product_dto)
+            .reply(&routes(pool.clone()))
+            .await;
+        assert_eq!(update_response.status(), StatusCode::OK);
+        let updated_product_dto: ProductDTO = serde_json::from_slice(update_response.body()).expect("Can not get response");
+        assert_eq!(updated_product_dto.price, product_dto.price);
+        assert_eq!(updated_product_dto.description, product_dto.description);
+        let delete_response = request()
+            .method("DELETE")
+            .header(AUTHORIZATION, String::from(BEARER) + admin_token.token.as_str())
+            .path(format!("/api/products/{}", product_dto.id).as_str())
+            .reply(&routes(pool))
+            .await;
+        assert_eq!(delete_response.status(), StatusCode::OK);
     }
 }

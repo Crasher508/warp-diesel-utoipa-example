@@ -1,2 +1,2 @@
-DROP TABLE users;
-DROP TABLE user_roles;
+DROP TABLE IF EXISTS users CASCADE;
+DROP TABLE IF EXISTS user_roles;

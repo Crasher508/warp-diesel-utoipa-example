@@ -295,6 +295,9 @@ pub async fn add_cart_entry_handler(mut db: DB, body: AddCartEntryDTO,  uid: Str
     if body.user_id != uid.parse::<i64>().map_err(|_| reject::custom(DatabaseError))? {
         return Err(reject::custom(NoPermissionError));
     }
+    if body.amount < 1 { 
+        return Err(reject::custom(DatabaseError));
+    }
     match db.add_cart_entry(body) {
         Ok(cart_entry) => Ok(reply::json(&cart_entry)),
         Err(_) => Err(reject::custom(DatabaseError))

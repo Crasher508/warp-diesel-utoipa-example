@@ -1,2 +1,2 @@
-DROP TABLE user_cart_entries;
-DROP TABLE products;
+DROP TABLE IF EXISTS user_cart_entries;
+DROP TABLE IF EXISTS products CASCADE;

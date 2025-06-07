@@ -1,0 +1,2 @@
+DATABASE_URL=postgres://postgres:warp@localhost:5432/test
+JWT_SECRET="8$6OO)#GF2A+)k28<%$s/9a0rId1+6-1"
