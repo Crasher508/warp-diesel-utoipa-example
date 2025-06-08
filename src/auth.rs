@@ -1,6 +1,6 @@
 use std::convert::Infallible;
 use crate::{error::Error, models::Role, WebResult};
-use chrono::prelude::*;
+use chrono::prelude::Utc;
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 use warp::{

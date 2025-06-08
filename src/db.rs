@@ -72,17 +72,13 @@ impl DB {
     }
 
     fn map_single<T: Clone>(&mut self, results: Result<Vec<T>, Error>) -> Result<T, Error> {
-        match results {
-            Ok(res) => {
-                if res.len() != 1 {
-                    return Err(Error::NotFound);
-                }
-                match res.first() {
-                    Some(dto) => Ok(dto.clone()),
-                    None => Err(Error::NotFound)
-                }
-            },
-            Err(err) => Err(err)
+        let unpacked_results = results?;
+        if unpacked_results.len() != 1 {
+            return Err(Error::NotFound);
+        }
+        match unpacked_results.first() {
+            Some(dto) => Ok(dto.clone()),
+            None => Err(Error::NotFound)
         }
     }
 
