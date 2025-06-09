@@ -30,3 +30,7 @@ cargo test
 ## Side eye:
 - zupzup/rust-jwt-example
 - psql -h localhost -p 5432 -U postgres
+
+## ToDo's
+- rate limiting
+- dockerization
