@@ -9,6 +9,7 @@ docker run -d --name warp-postgres -p 5432:5432 --rm
 ```
 
 ## Setup & run
+Default user created by migrations: {email: "admin@example.de", pwd: "admin"}
 ```bash
 cargo build
 export $(cat .env | xargs)
