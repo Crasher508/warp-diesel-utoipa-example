@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::sync::Arc;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::SaltString;
@@ -64,7 +65,7 @@ pub async fn users_handler(mut db: DB, _uid: String) -> WebResult<impl Reply> {
             (status = 403, description = "Failed by wrong credentials or other reasons")
     )
 )]
-pub async fn login_handler(mut db: DB, body: LoginRequest, remote_addr: Option<SocketAddr>, jwt_secret: Vec<u8>) -> WebResult<impl Reply> {
+pub async fn login_handler(mut db: DB, body: LoginRequest, remote_addr: Option<SocketAddr>, jwt_secret: Arc<Vec<u8>>) -> WebResult<impl Reply> {
     match db.get_user_dto_by_email(body.email) {
         Ok(user_dto) => {
             if !user_dto.active { 
@@ -81,7 +82,7 @@ pub async fn login_handler(mut db: DB, body: LoginRequest, remote_addr: Option<S
                     };
                     let user = db.get_user(user_dto).map_err(|_| reject::custom(DatabaseError))?;
                     let token = auth::create_jwt(
-                        &user.uid, user.roles.clone(), jwt_secret
+                        &user.uid, user.roles, jwt_secret
                     ).map_err(|e| reject::custom(e))?;
                     println!("Login from {} as {}", ip, user.email);
                     Ok(reply::json(&LoginResponse { token }))

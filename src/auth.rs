@@ -1,4 +1,5 @@
 use std::convert::Infallible;
+use std::sync::Arc;
 use crate::{error::Error, models::Role, WebResult};
 use chrono::prelude::Utc;
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
@@ -18,11 +19,11 @@ struct Claims {
     exp: usize,
 }
 
-pub fn with_secret(jwt_secret: Vec<u8>) -> impl Filter<Extract = (Vec<u8>,), Error = Infallible> + Clone {
+pub fn with_secret(jwt_secret: Arc<Vec<u8>>) -> impl Filter<Extract = (Arc<Vec<u8>>,), Error = Infallible> + Clone {
     warp::any().map(move || jwt_secret.clone())
 }
 
-pub fn with_auth(roles: Vec<Role>, jwt_secret: Vec<u8>) -> impl Filter<Extract = (String,), Error = Rejection> + Clone {
+pub fn with_auth(roles: Vec<Role>, jwt_secret: Arc<Vec<u8>>) -> impl Filter<Extract = (String,), Error = Rejection> + Clone {
     headers_cloned()
         .map(move |headers: HeaderMap<HeaderValue>| (roles.clone(), headers))
         .and(with_secret(jwt_secret))
@@ -32,7 +33,7 @@ pub fn with_auth(roles: Vec<Role>, jwt_secret: Vec<u8>) -> impl Filter<Extract =
 /**
  * Generating JWT Token, 10 minutes valid
  */
-pub fn create_jwt(uid: &str, roles: Vec<Role>, jwt_secret: Vec<u8>) -> Result<String, Error> {
+pub fn create_jwt(uid: &str, roles: Vec<Role>, jwt_secret: Arc<Vec<u8>>) -> Result<String, Error> {
     let expiration = Utc::now()
         .checked_add_signed(chrono::Duration::seconds(600))
         .expect("valid timestamp")
@@ -48,7 +49,7 @@ pub fn create_jwt(uid: &str, roles: Vec<Role>, jwt_secret: Vec<u8>) -> Result<St
         .map_err(|_| Error::JWTTokenCreationError)
 }
 
-async fn authorize((roles, headers): (Vec<Role>, HeaderMap<HeaderValue>), jwt_secret: Vec<u8>) -> WebResult<String> {
+async fn authorize((roles, headers): (Vec<Role>, HeaderMap<HeaderValue>), jwt_secret: Arc<Vec<u8>>) -> WebResult<String> {
     match jwt_from_header(&headers) {
         Ok(jwt) => {
             let decoded = decode::<Claims>(

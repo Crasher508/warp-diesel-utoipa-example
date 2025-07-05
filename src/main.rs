@@ -27,7 +27,10 @@ type PgPool = Pool<ConnectionManager<PgConnection>>;
 
 fn pg_pool(db_url: &str) -> PgPool {
     let manager = ConnectionManager::<PgConnection>::new(db_url);
-    Pool::new(manager).expect("Postgres connection pool could not be created")
+    Pool::builder()
+        .max_size(32)
+        .build(manager)
+        .expect("Postgres connection pool could not be created")
 }
 
 fn with_db(pool: PgPool) -> impl Filter<Extract =  (DB,), Error = Rejection> + Clone {
@@ -41,7 +44,8 @@ fn with_db(pool: PgPool) -> impl Filter<Extract =  (DB,), Error = Rejection> + C
 
 pub fn routes(pg_pool: PgPool) -> impl Filter<Extract = impl Reply, Error = Rejection> + Clone {
     let secret = env::var("JWT_SECRET").expect("JWT_SECRET env not set");
-    let jwt_secret: Vec<u8> = secret.into_bytes();
+    let jwt_secret_value: Vec<u8> = secret.into_bytes();
+    let jwt_secret = Arc::new(jwt_secret_value); //Replace with Arc
 
     let config = Arc::new(Config::from("/api-doc.json"));
 
@@ -316,11 +320,12 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_get_users() {
         let pool = get_pool();
+        let routes = routes(pool);
         let register_response = request()
             .method("POST")
             .path("/api/register")
             .json(&RegisterRequest{ name: String::from("User Get"), email: String::from("userget@example.de"), pwd: String::from("user") })
-            .reply(&routes(pool.clone()))
+            .reply(&routes)
             .await;
         assert_eq!(register_response.status(), StatusCode::OK);
         let user_token = get_auth_token("userget@example.de", "user").await;
@@ -328,7 +333,7 @@ pub(crate) mod tests {
             .method("GET")
             .header(AUTHORIZATION, String::from(BEARER) + user_token.token.as_str())
             .path("/api/users")
-            .reply(&routes(pool.clone()))
+            .reply(&routes)
             .await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         let admin_token = get_auth_token("admin@example.de", "admin").await;
@@ -336,7 +341,7 @@ pub(crate) mod tests {
             .method("GET")
             .header(AUTHORIZATION, String::from(BEARER) + admin_token.token.as_str())
             .path("/api/users")
-            .reply(&routes(pool))
+            .reply(&routes)
             .await;
         assert_eq!(response.status(), StatusCode::OK);
     }
@@ -344,13 +349,14 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_product() {
         let pool = get_pool();
+        let routes = routes(pool);
         let admin_token = get_auth_token("admin@example.de", "admin").await;
         let register_response = request()
             .method("POST")
             .header(AUTHORIZATION, String::from(BEARER) + admin_token.token.as_str())
             .path("/api/products")
             .json(&AddProductDTO{ name: String::from("Ü-EI"), description: String::from("Start Bio!"), price: 1.30, amount: 1 })
-            .reply(&routes(pool.clone()))
+            .reply(&routes)
             .await;
         assert_eq!(register_response.status(), StatusCode::OK);
         let mut product_dto: ProductDTO = serde_json::from_slice(register_response.body()).expect("Can not get response");
@@ -361,7 +367,7 @@ pub(crate) mod tests {
             .header(AUTHORIZATION, String::from(BEARER) + admin_token.token.as_str())
             .path(format!("/api/products/{}", product_dto.id).as_str())
             .json(&product_dto)
-            .reply(&routes(pool.clone()))
+            .reply(&routes)
             .await;
         assert_eq!(update_response.status(), StatusCode::OK);
         let updated_product_dto: ProductDTO = serde_json::from_slice(update_response.body()).expect("Can not get response");
@@ -371,7 +377,7 @@ pub(crate) mod tests {
             .method("DELETE")
             .header(AUTHORIZATION, String::from(BEARER) + admin_token.token.as_str())
             .path(format!("/api/products/{}", product_dto.id).as_str())
-            .reply(&routes(pool))
+            .reply(&routes)
             .await;
         assert_eq!(delete_response.status(), StatusCode::OK);
     }
