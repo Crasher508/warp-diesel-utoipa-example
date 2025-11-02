@@ -13,6 +13,7 @@ use warp::{reject, Filter, Rejection, Reply};
 use warp::http::Uri;
 use warp::hyper::{Response, StatusCode};
 use warp::path::{FullPath, Tail};
+use warp_rate_limit::{with_rate_limit, RateLimitConfig, RetryAfterFormat};
 
 mod auth;
 mod error;
@@ -49,10 +50,17 @@ pub fn routes(pg_pool: PgPool) -> impl Filter<Extract = impl Reply, Error = Reje
 
     let config = Arc::new(Config::from("/api-doc.json"));
 
+    let rate_limit = RateLimitConfig {
+        max_requests: 5,
+        window: std::time::Duration::from_secs(5),
+        retry_after_format: RetryAfterFormat::HttpDate,
+    };
+
     let register_route = warp::path!("register")
         .and(warp::post())
         .and(with_db(pg_pool.clone()))
         .and(warp::body::json())
+        .and(with_rate_limit(rate_limit.clone()))
         .and_then(routes::register_handler);
 
     let login_route = warp::path!("login")

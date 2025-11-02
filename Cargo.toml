@@ -17,6 +17,7 @@ utoipa-swagger-ui = "9.0.2"
 argon2 = "0.5.3"
 diesel_migrations = "2.2.0"
 serde_json = "1.0.140"
+warp-rate-limit = "0.3.0"
 
 [profile.dev]
 debug = 0

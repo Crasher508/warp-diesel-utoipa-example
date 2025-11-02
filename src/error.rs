@@ -2,6 +2,7 @@ use serde::Serialize;
 use std::convert::Infallible;
 use thiserror::Error;
 use warp::{http::StatusCode, Rejection, Reply};
+use warp_rate_limit::{get_rate_limit_info, RateLimitRejection};
 
 #[derive(Error, Debug)]
 pub enum Error {
@@ -34,6 +35,13 @@ impl warp::reject::Reject for Error {}
 pub async fn handle_rejection(err: Rejection) -> Result<impl Reply, Infallible> {
     let (code, message) = if err.is_not_found() {
         (StatusCode::NOT_FOUND, "Not Found".to_string())
+    } else if let Some(rate_limit_rejection) = err.find::<RateLimitRejection>() {
+        let info = get_rate_limit_info(rate_limit_rejection);
+        let message = format!(
+            "Rate limit exceeded. Try again after {}.",
+            info.retry_after
+        );
+        (StatusCode::TOO_MANY_REQUESTS, message)
     } else if let Some(e) = err.find::<Error>() {
         match e {
             Error::WrongCredentialsError => (StatusCode::FORBIDDEN, e.to_string()),

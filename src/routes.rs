@@ -4,6 +4,7 @@ use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::SaltString;
 use warp::{reject, reply, Reply};
+use warp_rate_limit::RateLimitInfo;
 use crate::db::DB;
 use crate::{auth, WebResult};
 use crate::error::Error::{DatabaseError, InvalidAuthHeaderError, NoPermissionError, WrongCredentialsError};
@@ -18,7 +19,7 @@ use crate::models::{AddCartEntryDTO, AddProductDTO, AddUserRoleDTO, CartEntryDTO
             (status = 400, description = "Failed")
     )
 )]
-pub async fn register_handler(mut db: DB, body: RegisterRequest) -> WebResult<impl Reply> {
+pub async fn register_handler(mut db: DB, body: RegisterRequest, rate_limit_info: RateLimitInfo) -> WebResult<impl Reply> {
     let salt = SaltString::generate(&mut OsRng);
     let password_hash = Argon2::default().hash_password(&body.pwd.into_bytes(), &salt).map_err(|_| reject::custom(DatabaseError))?;
     let user_dto = db.create_user(RegisterUserDTO {
